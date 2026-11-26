@@ -304,6 +304,54 @@ function Format-Card {
     return ($lines -join "`n")
 }
 
+# 泡泡卡的圖形版資料：每列 {Label, Percent(可能 $null), Note, IsContext}
+function Get-CardRows {
+    param($Snapshot, [DateTimeOffset]$Now = [DateTimeOffset]::Now)
+    $rows = @()
+    if ($null -eq $Snapshot) { return $rows }
+    foreach ($def in @(@($script:FiveLabel, 'HH:mm'), @($script:WeekLabel, 'M/d'))) {
+        $raw = $null
+        foreach ($w in @($Snapshot.Windows)) { if ($w -and $w.Label -eq $def[0]) { $raw = $w } }
+        if ($null -eq $raw) {
+            $rows += [pscustomobject]@{ Label = $def[0]; Percent = $null; Note = '未提供'; IsContext = $false }
+        } elseif ($null -ne $raw.ResetsAt -and $Now -ge $raw.ResetsAt) {
+            $rows += [pscustomobject]@{ Label = $def[0]; Percent = $null; Note = '等待下一次採樣'; IsContext = $false }
+        } else {
+            $note = '剩 ' + (Format-Pct $raw.RemainingPercent)
+            if ($null -ne $raw.ResetsAt) { $note += ' · ' + $raw.ResetsAt.ToLocalTime().ToString($def[1], $script:Inv) + ' 重置' }
+            $rows += [pscustomobject]@{ Label = $def[0]; Percent = $raw.UsedPercent; Note = $note; IsContext = $false }
+        }
+    }
+    $who = if ($Snapshot.SessionName) { [string]$Snapshot.SessionName }
+           elseif ($Snapshot.SessionId) { ([string]$Snapshot.SessionId).Substring(0, [math]::Min(8, ([string]$Snapshot.SessionId).Length)) }
+           else { '' }
+    if ($null -ne $Snapshot.ContextPercent) {
+        $rows += [pscustomobject]@{ Label = '對話'; Percent = $Snapshot.ContextPercent; Note = $who; IsContext = $true }
+    } else {
+        $rows += [pscustomobject]@{ Label = '對話'; Percent = $null; Note = '未提供'; IsContext = $true }
+    }
+    return $rows
+}
+
+function Get-CardFooter {
+    param($Snapshot, [DateTimeOffset]$Now = [DateTimeOffset]::Now)
+    $min = [int][math]::Floor(($Now - $Snapshot.ObservedAt).TotalMinutes)
+    $t = if ($min -lt 1) { '剛剛更新' } elseif ($min -lt 60) { [string]$min + ' 分鐘前更新' } else { [string][math]::Floor($min / 60) + ' 小時前更新' }
+    if ($min -gt 30) { $t += ' · 可能過時' }
+    return $t
+}
+
+# 條的顏色：綠 → 橘 → 深橘 → 紅
+function Get-LevelColor {
+    param([double]$Percent, [bool]$IsContext)
+    if ($IsContext) {
+        if ($Percent -ge 70) { return '#D8452F' } elseif ($Percent -ge 50) { return '#F0A030' } else { return '#5BB36A' }
+    }
+    if ($Percent -ge 95) { return '#D8452F' } elseif ($Percent -ge 80) { return '#EC6A2C' } elseif ($Percent -ge 50) { return '#F0A030' } else { return '#5BB36A' }
+}
+
+$script:PokeLines = @('幹、幹嘛戳我！', '不要一直戳啦…', '哼，有事嗎？', '再戳我要生氣了喔！', '…好啦，給你看額度。')
+
 # 狀態列自己的那一行，例如：🍊 5h 23.5% · 7d 41.2% · ctx 8%
 function Format-StatusLine {
     param($Snap)

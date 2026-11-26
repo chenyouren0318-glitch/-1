@@ -42,6 +42,24 @@ foreach ($st in $script:States) {
     } catch { Write-PetLog ('圖片載入失敗 ' + $p + '：' + $_.Exception.Message) }
 }
 
+# 戳的時候隨機換的貼圖：poked + 其他表情 + assets 裡任何 poke-*.png（想加新貼圖就放進去）
+$script:PokePool = @('poked', 'happy', 'working', 'long-chat', 'unknown', 'idle')
+foreach ($f in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'assets') -Filter 'poke-*.png' -File -ErrorAction SilentlyContinue) {
+    try {
+        $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+        $bmp.BeginInit()
+        $bmp.UriSource = New-Object System.Uri($f.FullName, [System.UriKind]::Absolute)
+        $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+        $bmp.EndInit()
+        $bmp.Freeze()
+        $key = 'extra:' + $f.BaseName
+        $script:Images[$key] = $bmp
+        $script:PokePool += $key
+    } catch { Write-PetLog ('貼圖載入失敗 ' + $f.Name + '：' + $_.Exception.Message) }
+}
+$script:LastPoke = ''
+$script:Rng = New-Object System.Random
+
 # ---------- 設定 ----------
 $cfg = Read-PetSettings
 $script:SizeName = if ($cfg['size'] -and $script:Sizes.ContainsKey([string]$cfg['size'])) { [string]$cfg['size'] } else { 'medium' }
@@ -50,7 +68,7 @@ $script:SavedLeft = $cfg['left']
 $script:SavedBottom = $cfg['bottom']
 
 # ---------- 視窗 ----------
-function Get-WindowWidth { return [math]::Max(250, [math]::Ceiling($script:Sizes[$script:SizeName] * 1.35)) }
+function Get-WindowWidth { return [math]::Max(280, [math]::Ceiling($script:Sizes[$script:SizeName] * 1.35)) }
 
 $win = New-Object System.Windows.Window
 $win.Title = 'cc 桌寵'
@@ -72,19 +90,21 @@ $stack.Orientation = [System.Windows.Controls.Orientation]::Vertical
 $stack.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
 
 $bubble = New-Object System.Windows.Controls.Border
-$bubble.CornerRadius = New-Object System.Windows.CornerRadius(12)
+$bubble.CornerRadius = New-Object System.Windows.CornerRadius(14)
 $bubble.Background = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(245, 255, 251, 243))
 $bubble.BorderBrush = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromRgb(240, 138, 36))
 $bubble.BorderThickness = New-Object System.Windows.Thickness(2)
-$bubble.Padding = New-Object System.Windows.Thickness(10, 6, 10, 6)
+$bubble.Padding = New-Object System.Windows.Thickness(12, 8, 12, 8)
 $bubble.Margin = New-Object System.Windows.Thickness(4, 4, 4, 4)
 $bubble.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
 $bubble.Visibility = [System.Windows.Visibility]::Collapsed
 
 $bubbleText = New-Object System.Windows.Controls.TextBlock
 $bubbleText.TextWrapping = [System.Windows.TextWrapping]::Wrap
-$bubbleText.FontFamily = New-Object System.Windows.Media.FontFamily('Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI')
-$bubbleText.FontSize = 13
+$script:Font = New-Object System.Windows.Media.FontFamily('Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI')
+$bubbleText.FontFamily = $script:Font
+$bubbleText.FontSize = 15
+$bubbleText.FontWeight = [System.Windows.FontWeights]::SemiBold
 $bubbleText.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromRgb(58, 42, 26))
 $bubble.Child = $bubbleText
 
@@ -120,7 +140,8 @@ $bubbleTimer.add_Tick({
 function Show-Bubble {
     param([string]$Text, [int]$Seconds = 6)
     $bubbleText.Text = $Text
-    $bubbleText.MaxWidth = (Get-WindowWidth) - 32
+    $bubbleText.MaxWidth = (Get-WindowWidth) - 40
+    $bubble.Child = $bubbleText
     $bubble.Visibility = [System.Windows.Visibility]::Visible
     $bubbleTimer.Stop()
     $bubbleTimer.Interval = [TimeSpan]::FromSeconds($Seconds)
@@ -163,12 +184,114 @@ $pokeTimer.add_Tick({
     } catch { Write-PetLog ('poke 計時器錯誤：' + $_.Exception.Message) }
 })
 
+function New-Brush { param([string]$Hex) return (New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.ColorConverter]::ConvertFromString($Hex))) }
+
+function New-Text {
+    param([string]$Text, [double]$Size, [string]$Color = '#3A2A1A', [switch]$Bold, [switch]$Heavy)
+    $t = New-Object System.Windows.Controls.TextBlock
+    $t.Text = $Text
+    $t.FontFamily = $script:Font
+    $t.FontSize = $Size
+    $t.Foreground = New-Brush $Color
+    if ($Heavy) { $t.FontWeight = [System.Windows.FontWeights]::ExtraBold }
+    elseif ($Bold) { $t.FontWeight = [System.Windows.FontWeights]::Bold }
+    $t.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    return $t
+}
+
+# 圖形版額度卡：大字百分比 + 色條 + 一行小字
+function New-CardVisual {
+    param([string]$Header, $Snapshot)
+    $now = [DateTimeOffset]::Now
+    $barW = 220
+    $panel = New-Object System.Windows.Controls.StackPanel
+    $panel.Width = $barW
+    $hd = New-Text $Header 15 -Bold
+    $hd.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
+    [void]$panel.Children.Add($hd)
+    if ($null -eq $Snapshot) {
+        [void]$panel.Children.Add((New-Text "還沒有額度資料～`n在 Claude Code 送出一則訊息就會出現" 12 '#8A7764'))
+        return $panel
+    }
+    foreach ($r in (Get-CardRows -Snapshot $Snapshot -Now $now)) {
+        $top = New-Object System.Windows.Controls.DockPanel
+        $top.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+        $lb = New-Text $r.Label 14 -Bold
+        $lb.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
+        if ($null -ne $r.Percent) { $pc = New-Text (Format-Pct $r.Percent) 22 -Heavy }
+        else { $pc = New-Text $r.Note 15 '#9A8A78' -Bold }
+        $pc.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+        [System.Windows.Controls.DockPanel]::SetDock($pc, [System.Windows.Controls.Dock]::Right)
+        [void]$top.Children.Add($pc)
+        [void]$top.Children.Add($lb)
+        [void]$panel.Children.Add($top)
+
+        $track = New-Object System.Windows.Controls.Border
+        $track.Height = 10
+        $track.CornerRadius = New-Object System.Windows.CornerRadius(5)
+        $track.Background = New-Brush '#EADFCF'
+        $track.Margin = New-Object System.Windows.Thickness(0, 4, 0, 2)
+        if ($null -ne $r.Percent) {
+            $fill = New-Object System.Windows.Controls.Border
+            $fill.CornerRadius = New-Object System.Windows.CornerRadius(5)
+            $fill.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+            $fill.Width = [math]::Max(0, [math]::Min($barW, $barW * $r.Percent / 100))
+            $fill.Background = New-Brush (Get-LevelColor $r.Percent $r.IsContext)
+            $track.Child = $fill
+        }
+        [void]$panel.Children.Add($track)
+        if ($null -ne $r.Percent -and $r.Note) { [void]$panel.Children.Add((New-Text $r.Note 12 '#8A7764')) }
+    }
+    $line = New-Object System.Windows.Controls.Border
+    $line.BorderBrush = New-Brush '#E3D3BD'
+    $line.BorderThickness = New-Object System.Windows.Thickness(0, 1, 0, 0)
+    $line.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    $line.Padding = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $line.Child = New-Text (Get-CardFooter -Snapshot $Snapshot -Now $now) 12 '#8A7764'
+    [void]$panel.Children.Add($line)
+    return $panel
+}
+
+function Get-RandomItem {
+    param([array]$Items, [string]$Not)
+    $pool = @($Items | Where-Object { $_ -ne $Not })
+    if ($pool.Count -eq 0) { $pool = $Items }
+    return $pool[$script:Rng.Next($pool.Count)]
+}
+
+# 戳一下：小跳一下 + 隨機換貼圖（不跟上一次、也不跟目前表情重複）+ 圖形版額度卡
+function Invoke-Hop {
+    try {
+        $tt = New-Object System.Windows.Media.TranslateTransform
+        $img.RenderTransform = $tt
+        $a = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+        $a.Duration = [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(450))
+        foreach ($kf in @(@(0, 0), @(130, -14), @(270, 0), @(360, -4), @(450, 0))) {
+            [void]$a.KeyFrames.Add((New-Object System.Windows.Media.Animation.EasingDoubleKeyFrame($kf[1], [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($kf[0])))))
+        }
+        $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $a)
+    } catch { Write-PetLog ('跳動動畫錯誤：' + $_.Exception.Message) }
+}
+
 function Invoke-Poke {
     try { $script:Snapshot = Get-LatestSnapshot; $script:State = Get-PetState -Snapshot $script:Snapshot } catch { Write-PetLog ('讀取快照失敗：' + $_.Exception.Message) }
     $script:Poking = $true
-    Set-Sprite 'poked'
-    $card = (Get-StateLine 'poked') + "`n`n" + (Format-Card -Snapshot $script:Snapshot)
-    Show-Bubble $card 10
+    $candidates = @($script:PokePool | Where-Object { $_ -ne $script:State -and $script:Images[$_] })
+    if ($candidates.Count -eq 0) { $candidates = @('poked') }
+    $pick = Get-RandomItem $candidates $script:LastPoke
+    $script:LastPoke = $pick
+    Set-Sprite $pick
+    Invoke-Hop
+    try {
+        $bubble.Child = New-CardVisual -Header (Get-RandomItem $script:PokeLines '') -Snapshot $script:Snapshot
+        $bubble.Visibility = [System.Windows.Visibility]::Visible
+        $bubbleTimer.Stop()
+        $bubbleTimer.Interval = [TimeSpan]::FromSeconds(10)
+        $bubbleTimer.Start()
+    } catch {
+        Write-PetLog ('額度卡錯誤：' + $_.Exception.Message)
+        Show-Bubble ((Get-StateLine 'poked') + "`n`n" + (Format-Card -Snapshot $script:Snapshot)) 10
+    }
     $pokeTimer.Stop()
     $pokeTimer.Start()
 }

@@ -226,6 +226,13 @@ try {
     Check '100 收' ((ConvertTo-Percent 100) -eq 100)
     $card = Format-Card -Snapshot (New-TestSnap 99 10 5 -FiveExpired) -Now $now
     Check '泡泡卡：過了重置時間顯示「等待下一次採樣」' ($card -like '*等待下一次採樣*') $card
+    $rows = @(Get-CardRows -Snapshot (New-TestSnap 87 $null 30) -Now $now)
+    Check '圖形卡：有 3 列' ($rows.Count -eq 3) ('列數=' + $rows.Count)
+    Check '圖形卡：5 小時 87' ((Near $rows[0].Percent 87) -and $rows[0].Note -like '剩 13%*') ($rows[0].Note)
+    Check '圖形卡：7 天缺 → 未提供、不是 0%' ($null -eq $rows[1].Percent -and $rows[1].Note -eq '未提供')
+    Check '圖形卡：對話 30' ((Near $rows[2].Percent 30) -and $rows[2].IsContext)
+    Check '條的顏色：5h 80 是深橘' ((Get-LevelColor 80 $false) -eq '#EC6A2C')
+    Check '條的顏色：對話 70 是紅' ((Get-LevelColor 70 $true) -eq '#D8452F')
 } catch {
     $script:Fail++
     Write-Host ('測試中途出錯：' + $_.Exception.Message + ' 第' + $_.InvocationInfo.ScriptLineNumber + '行') -ForegroundColor Red
