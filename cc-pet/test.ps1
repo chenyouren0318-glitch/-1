@@ -17,37 +17,13 @@ function Near { param($a, $b) return ($null -ne $a) -and ([math]::Abs([double]$a
 $testHome = Join-Path ([System.IO.Path]::GetTempPath()) ('cc-pet-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 [void](New-Item -ItemType Directory -Path $testHome -Force)
 $env:CC_PET_HOME = $testHome
-$psExe = (Get-Process -Id $PID).Path
 $statusline = Join-Path $PSScriptRoot 'statusline.ps1'
 $fixtures = Join-Path $PSScriptRoot 'fixtures'
 
+$script:Mode = 'file'
 function Invoke-Statusline {
     param([byte[]]$InputBytes)
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $psExe
-    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $statusline + '"'
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.EnvironmentVariables['CC_PET_HOME'] = $testHome
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $ms = New-Object System.IO.MemoryStream
-    $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms)
-    $err = $p.StandardError.ReadToEndAsync()
-    $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length)
-    $p.StandardInput.Close()
-    if (-not $p.WaitForExit(15000)) { $p.Kill(); throw 'statusline.ps1 超過 15 秒沒結束' }
-    [void]$copy.Wait(2000)
-    $sw.Stop()
-    return [pscustomobject]@{
-        ExitCode = $p.ExitCode
-        Output   = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
-        Error    = $err.Result
-        Ms       = $sw.ElapsedMilliseconds
-    }
+    return (Invoke-StatuslineProcess -Arguments (Get-StatuslineArgs $statusline $script:Mode) -InputBytes $InputBytes -PetHome $testHome)
 }
 
 function Clear-TestHome {
@@ -85,6 +61,15 @@ try {
 
     Write-Host ''
     Write-Host '== 2. statusline.ps1 + fixtures ==' -ForegroundColor Cyan
+
+    $modes = Find-StatuslineMode -ScriptPath $statusline
+    foreach ($k in $modes.Keys) {
+        $m = $modes[$k]
+        Write-Host ('        啟動方式 ' + $k + '：' + $(if ($m.Ok) { '中文正常' } else { '中文有問題（讀到：' + [string]$m.Name + '，exit ' + [string]$m.ExitCode + '）' }))
+    }
+    Check '至少一種啟動方式中文正常' ($modes['file'].Ok -or $modes['command'].Ok)
+    $script:Mode = if ($modes['file'].Ok) { 'file' } else { 'command' }
+    Write-Host ('        接下來的測試用：' + $script:Mode)
 
     # normal.json
     Clear-TestHome

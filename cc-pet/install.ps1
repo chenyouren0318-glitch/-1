@@ -10,8 +10,17 @@ function Get-ClaudeSettingsPath {
 
 try {
     $settingsPath = Get-ClaudeSettingsPath
-    $scriptPath = (Join-Path $PSScriptRoot 'statusline.ps1') -replace '\\', '/'
-    $command = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $scriptPath + '"'
+    $scriptPath = Join-Path $PSScriptRoot 'statusline.ps1'
+    Write-Host '先在你的電腦上試跑狀態列（不會改任何設定）…'
+    $modes = Find-StatuslineMode -ScriptPath $scriptPath
+    $mode = if ($modes['file'].Ok) { 'file' } elseif ($modes['command'].Ok) { 'command' } else { $null }
+    if ($null -eq $mode) {
+        $mode = 'command'
+        Write-Host '提醒：兩種方式的中文都怪怪的。額度數字不受影響，只有對話名稱可能顯示亂碼。' -ForegroundColor Yellow
+    } else {
+        Write-Host ('試跑成功，使用方式：' + $mode) -ForegroundColor Green
+    }
+    $command = 'powershell ' + (Get-StatuslineArgs $scriptPath $mode)
 
     $obj = $null
     $existed = Test-Path -LiteralPath $settingsPath
@@ -39,7 +48,7 @@ try {
     $currentCmd = [string](Get-JsonProp $current 'command')
     $alreadyOurs = ($currentCmd -and ($currentCmd -eq [string]$petSettings['installedCommand'] -or $currentCmd -eq $command)) -or ($currentCmd -like '*statusline.ps1*' -and $currentCmd -like '*cc-pet*')
 
-    $changes = @{ installedCommand = $command; installedAt = (Get-Date).ToString('o') }
+    $changes = @{ installedCommand = $command; installedAt = (Get-Date).ToString('o'); statuslineMode = $mode }
     if ($alreadyOurs) {
         Write-Host '偵測到之前已經裝過 cc 桌寵，會保留之前記下的原本狀態列。'
     } else {

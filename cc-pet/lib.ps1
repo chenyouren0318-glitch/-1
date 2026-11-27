@@ -352,6 +352,76 @@ function Get-LevelColor {
 
 $script:PokeLines = @('幹、幹嘛戳我！', '不要一直戳啦…', '哼，有事嗎？', '再戳我要生氣了喔！', '…好啦，給你看額度。')
 
+# ---------- 狀態列命令的兩種啟動方式 ----------
+# file    ：powershell -File statusline.ps1（最單純）
+# command ：powershell -Command "先把輸入編碼設成 UTF-8；再執行 statusline.ps1"
+#           有些電腦上 PowerShell 5.1 會在腳本開始前就用系統編碼讀走輸入，中文會變亂碼，這種就要用 command
+function Get-StatuslineArgs {
+    param([string]$ScriptPath, [string]$Mode = 'file')
+    $p = $ScriptPath -replace '\\', '/'
+    if ($Mode -eq 'command') {
+        return ('-NoProfile -ExecutionPolicy Bypass -Command "try{[Console]::InputEncoding=[Text.Encoding]::UTF8}catch{}; & ''' + $p + '''"')
+    }
+    return ('-NoProfile -ExecutionPolicy Bypass -File "' + $p + '"')
+}
+
+function Invoke-StatuslineProcess {
+    param([string]$Arguments, [byte[]]$InputBytes, [string]$PetHome, [int]$TimeoutMs = 15000)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $PSHOME 'powershell.exe'
+    if (-not (Test-Path -LiteralPath $psi.FileName)) { $psi.FileName = (Get-Process -Id $PID).Path }
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    if ($PetHome) { $psi.EnvironmentVariables['CC_PET_HOME'] = $PetHome }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $ms = New-Object System.IO.MemoryStream
+    $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms)
+    $err = $p.StandardError.ReadToEndAsync()
+    $p.StandardInput.BaseStream.Write($InputBytes, 0, $InputBytes.Length)
+    $p.StandardInput.Close()
+    if (-not $p.WaitForExit($TimeoutMs)) { try { $p.Kill() } catch { }; throw ('statusline.ps1 超過 ' + ($TimeoutMs / 1000) + ' 秒沒結束') }
+    [void]$copy.Wait(2000)
+    $sw.Stop()
+    return [pscustomobject]@{
+        ExitCode = $p.ExitCode
+        Output   = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+        Error    = $err.Result
+        Ms       = $sw.ElapsedMilliseconds
+    }
+}
+
+# 實際在這台電腦試兩種方式，看哪一種中文不會變亂碼
+function Find-StatuslineMode {
+    param([string]$ScriptPath)
+    $expected = 'cc 桌寵測試'
+    $sample = '{"session_id":"cc-pet-selftest","session_name":"' + $expected + '","context_window":{"used_percentage":8},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1795700000}}}'
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($sample)
+    $result = [ordered]@{}
+    foreach ($mode in @('file', 'command')) {
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('cc-pet-mode-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        [void](New-Item -ItemType Directory -Path $tmp -Force)
+        $name = $null; $r = $null; $errText = ''
+        try {
+            $r = Invoke-StatuslineProcess -Arguments (Get-StatuslineArgs $ScriptPath $mode) -InputBytes $bytes -PetHome $tmp
+            $f = Join-Path $tmp 'snapshots\cc-pet-selftest.json'
+            if (Test-Path -LiteralPath $f) { $name = ((Read-Utf8Text $f) | ConvertFrom-Json).sessionName }
+        } catch { $errText = $_.Exception.Message }
+        finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        $result[$mode] = [pscustomobject]@{
+            Ok       = (($name -eq $expected) -and ($null -ne $r) -and ($r.ExitCode -eq 0))
+            Name     = $name
+            ExitCode = $(if ($r) { $r.ExitCode } else { $null })
+            Output   = $(if ($r) { $r.Output } else { $errText })
+        }
+    }
+    return $result
+}
+
 # 狀態列自己的那一行，例如：🍊 5h 23.5% · 7d 41.2% · ctx 8%
 function Format-StatusLine {
     param($Snap)

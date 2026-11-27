@@ -3,6 +3,8 @@
 # 任何錯誤都吞掉並記到 log.txt，一定以 exit code 0 結束。
 
 $ErrorActionPreference = 'Stop'
+# 先把輸入編碼設成 UTF-8（中文 session 名稱才不會變亂碼）
+try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 $outText = $null
 $outBytes = $null
 
@@ -92,7 +94,10 @@ try {
     if ($inBytes.Length -eq 0) {
         # 備案：有些情況 PowerShell 會先把 stdin 收進 $input
         $joined = (@($input) -join "`n")
-        if ($joined) { $inBytes = [System.Text.Encoding]::UTF8.GetBytes($joined) }
+        if ($joined) {
+            $inBytes = [System.Text.Encoding]::UTF8.GetBytes($joined)
+            Write-PetLog '注意：stdin 已被 PowerShell 先讀走，改用 $input（中文可能變亂碼）'
+        }
     }
     $text = [System.Text.Encoding]::UTF8.GetString($inBytes)
     if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
