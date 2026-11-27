@@ -423,6 +423,35 @@ function Find-StatuslineMode {
     return $result
 }
 
+# ---------- 傲嬌語錄（talk.txt） ----------
+function Read-TalkLines {
+    param([string]$Path)
+    $h = @{}
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $h }
+    $sec = 'general'
+    foreach ($raw in [System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::UTF8)) {
+        $l = $raw.Trim()
+        if (-not $l -or $l.StartsWith('#')) { continue }
+        if ($l -match '^\[(.+)\]$') { $sec = $Matches[1].Trim().ToLower(); continue }
+        if (-not $h.ContainsKey($sec)) { $h[$sec] = New-Object System.Collections.ArrayList }
+        [void]$h[$sec].Add($l)
+    }
+    return $h
+}
+
+# 從「這個狀態的句子 + 通用句子」裡隨機挑一句，不跟上一句重複
+function Get-ChatLine {
+    param([hashtable]$Talk, [string]$State, [string]$Last, [System.Random]$Rng = (New-Object System.Random))
+    $pool = @()
+    if ($Talk -and $Talk.ContainsKey($State)) { $pool += @($Talk[$State]) }
+    if ($Talk -and $Talk.ContainsKey('general')) { $pool += @($Talk['general']) }
+    if ($pool.Count -eq 0) { $pool = @(Get-StateLine $State) }
+    $pool = @($pool | Where-Object { $_ })
+    if ($pool.Count -gt 1) { $pool = @($pool | Where-Object { $_ -ne $Last }) }
+    if ($pool.Count -eq 0) { return $Last }
+    return [string]$pool[$Rng.Next($pool.Count)]
+}
+
 # 狀態列自己的那一行，例如：🍊 5h 23.5% · 7d 41.2% · ctx 8%
 function Format-StatusLine {
     param($Snap)

@@ -203,6 +203,15 @@ try {
 
     Write-Host ''
     Write-Host '== 4. 數字驗證 ==' -ForegroundColor Cyan
+    $talk = Read-TalkLines (Join-Path $PSScriptRoot 'talk.txt')
+    Check 'talk.txt：讀得到通用語錄' ($talk.ContainsKey('general') -and $talk['general'].Count -ge 5)
+    $okStates = $true
+    foreach ($st in @('happy', 'working', 'worried', 'limited', 'long-chat', 'unknown')) { if (-not $talk.ContainsKey($st)) { $okStates = $false } }
+    Check 'talk.txt：每種狀態都有台詞' $okStates
+    $l1 = Get-ChatLine -Talk $talk -State 'happy' -Last ''
+    $l2 = Get-ChatLine -Talk $talk -State 'happy' -Last $l1
+    Check '自動說話：不會連續說同一句' ($l1 -and $l2 -and $l1 -ne $l2) ($l1 + ' / ' + $l2)
+    Check '自動說話：沒有 talk.txt 也有台詞' ((Get-ChatLine -Talk @{} -State 'happy' -Last '') -eq (Get-StateLine 'happy'))
     $af = Join-Path $testHome 'atomic-test.json'
     Write-AtomicText -Path $af -Text 'first'
     Write-AtomicText -Path $af -Text 'second'

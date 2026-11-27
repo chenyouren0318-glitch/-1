@@ -66,9 +66,11 @@ $script:SizeName = if ($cfg['size'] -and $script:Sizes.ContainsKey([string]$cfg[
 $script:Topmost = if ($null -ne $cfg['topmost']) { [bool]$cfg['topmost'] } else { $true }
 $script:SavedLeft = $cfg['left']
 $script:SavedBottom = $cfg['bottom']
+$script:Chatter = if ($null -ne $cfg['chatter']) { [bool]$cfg['chatter'] } else { $true }
+$script:BubbleFont = 20
 
 # ---------- 視窗 ----------
-function Get-WindowWidth { return [math]::Max(280, [math]::Ceiling($script:Sizes[$script:SizeName] * 1.35)) }
+function Get-WindowWidth { return [math]::Max(320, [math]::Ceiling($script:Sizes[$script:SizeName] * 1.35)) }
 
 $win = New-Object System.Windows.Window
 $win.Title = 'cc 桌寵'
@@ -94,7 +96,7 @@ $bubble.CornerRadius = New-Object System.Windows.CornerRadius(14)
 $bubble.Background = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(245, 255, 251, 243))
 $bubble.BorderBrush = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromRgb(240, 138, 36))
 $bubble.BorderThickness = New-Object System.Windows.Thickness(2)
-$bubble.Padding = New-Object System.Windows.Thickness(12, 8, 12, 8)
+$bubble.Padding = New-Object System.Windows.Thickness(14, 10, 14, 10)
 $bubble.Margin = New-Object System.Windows.Thickness(4, 4, 4, 4)
 $bubble.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
 $bubble.Visibility = [System.Windows.Visibility]::Collapsed
@@ -103,7 +105,7 @@ $bubbleText = New-Object System.Windows.Controls.TextBlock
 $bubbleText.TextWrapping = [System.Windows.TextWrapping]::Wrap
 $script:Font = New-Object System.Windows.Media.FontFamily('Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI')
 $bubbleText.FontFamily = $script:Font
-$bubbleText.FontSize = 15
+$bubbleText.FontSize = $script:BubbleFont
 $bubbleText.FontWeight = [System.Windows.FontWeights]::SemiBold
 $bubbleText.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromRgb(58, 42, 26))
 $bubble.Child = $bubbleText
@@ -140,7 +142,8 @@ $bubbleTimer.add_Tick({
 function Show-Bubble {
     param([string]$Text, [int]$Seconds = 6)
     $bubbleText.Text = $Text
-    $bubbleText.MaxWidth = (Get-WindowWidth) - 40
+    $bubbleText.MaxWidth = (Get-WindowWidth) - 44
+    $bubbleText.FontSize = $script:BubbleFont
     $bubble.Child = $bubbleText
     $bubble.Visibility = [System.Windows.Visibility]::Visible
     $bubbleTimer.Stop()
@@ -173,6 +176,39 @@ function Update-Pet {
         Show-Bubble $line 6
     }
 }
+
+# ---------- 自動說話：每 5 秒換一句傲嬌語錄 ----------
+$script:TalkPath = Join-Path $PSScriptRoot 'talk.txt'
+$script:TalkStamp = [DateTime]::MinValue
+$script:Talk = @{}
+$script:LastChat = ''
+$script:CardUntil = [DateTime]::MinValue
+
+function Update-Talk {
+    try {
+        if (Test-Path -LiteralPath $script:TalkPath) {
+            $t = (Get-Item -LiteralPath $script:TalkPath).LastWriteTime
+            if ($t -ne $script:TalkStamp) {
+                $script:Talk = Read-TalkLines $script:TalkPath
+                $script:TalkStamp = $t
+            }
+        }
+    } catch { Write-PetLog ('讀取 talk.txt 失敗：' + $_.Exception.Message) }
+}
+
+$chatTimer = New-Object System.Windows.Threading.DispatcherTimer
+$chatTimer.Interval = [TimeSpan]::FromSeconds(5)
+$chatTimer.add_Tick({
+    try {
+        if (-not $script:Chatter -or $script:Poking -or (Get-Date) -lt $script:CardUntil) { return }
+        Update-Talk
+        $line = Get-ChatLine -Talk $script:Talk -State $script:State -Last $script:LastChat -Rng $script:Rng
+        if ($line) {
+            $script:LastChat = $line
+            Show-Bubble $line 6
+        }
+    } catch { Write-PetLog ('自動說話錯誤：' + $_.Exception.Message) }
+})
 
 $pokeTimer = New-Object System.Windows.Threading.DispatcherTimer
 $pokeTimer.Interval = [TimeSpan]::FromSeconds(3)
@@ -276,6 +312,7 @@ function Invoke-Hop {
 function Invoke-Poke {
     try { $script:Snapshot = Get-LatestSnapshot; $script:State = Get-PetState -Snapshot $script:Snapshot } catch { Write-PetLog ('讀取快照失敗：' + $_.Exception.Message) }
     $script:Poking = $true
+    $script:CardUntil = (Get-Date).AddSeconds(10)
     $candidates = @($script:PokePool | Where-Object { $_ -ne $script:State -and $script:Images[$_] })
     if ($candidates.Count -eq 0) { $candidates = @('poked') }
     $pick = Get-RandomItem $candidates $script:LastPoke
@@ -299,7 +336,7 @@ function Invoke-Poke {
 # ---------- 位置（記住左邊與底邊，泡泡出現時角色不會跳動） ----------
 function Save-Position {
     try {
-        Update-PetSettings @{ left = [math]::Round($win.Left, 1); bottom = [math]::Round($win.Top + $win.ActualHeight, 1); size = $script:SizeName; topmost = [bool]$win.Topmost }
+        Update-PetSettings @{ left = [math]::Round($win.Left, 1); bottom = [math]::Round($win.Top + $win.ActualHeight, 1); size = $script:SizeName; topmost = [bool]$win.Topmost; chatter = [bool]$script:Chatter }
     } catch { Write-PetLog ('儲存位置失敗：' + $_.Exception.Message) }
 }
 
@@ -382,6 +419,12 @@ $miTop.IsCheckable = $true
 $miTop.IsChecked = $script:Topmost
 $miTop.add_Click({ try { $win.Topmost = $miTop.IsChecked; Save-Position } catch { Write-PetLog ('置頂切換錯誤：' + $_.Exception.Message) } })
 
+$miChat = New-Object System.Windows.Controls.MenuItem
+$miChat.Header = '自動說話'
+$miChat.IsCheckable = $true
+$miChat.IsChecked = $script:Chatter
+$miChat.add_Click({ try { $script:Chatter = $miChat.IsChecked; Save-Position } catch { Write-PetLog ('自動說話切換錯誤：' + $_.Exception.Message) } })
+
 $miSize = New-Object System.Windows.Controls.MenuItem
 $miSize.Header = '縮放'
 $script:SizeItems = @{}
@@ -418,6 +461,7 @@ $miExit.add_Click({ try { $win.Close() } catch { } })
 
 [void]$menu.Items.Add($miReload)
 [void]$menu.Items.Add($miTop)
+[void]$menu.Items.Add($miChat)
 [void]$menu.Items.Add($miSize)
 [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator))
 [void]$menu.Items.Add($miExit)
@@ -435,6 +479,8 @@ $startTimer.add_Tick({
         $startTimer.Stop()
         Update-Pet -Announce
         $tick.Start()
+        Update-Talk
+        $chatTimer.Start()
     } catch { Write-PetLog ('啟動更新錯誤：' + $_.Exception.Message) }
 })
 
