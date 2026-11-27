@@ -239,7 +239,7 @@ function Get-ActiveWindow {
 
 # ---------- 狀態判斷 ----------
 # 回傳：unknown / limited / long-chat / worried / working / happy
-# 優先順序：沒資料或過時 > 用完了 > 對話太長 > 5 小時用量三段
+# 優先順序：沒資料或過時 > 用完了 > 對話太長 > 5 小時用量三段（沒有 5 小時就看 7 天）
 function Get-PetState {
     param($Snapshot, [DateTimeOffset]$Now = [DateTimeOffset]::Now)
     if ($null -eq $Snapshot) { return 'unknown' }
@@ -248,9 +248,11 @@ function Get-PetState {
     $week = Get-ActiveWindow $Snapshot $script:WeekLabel $Now
     if (($five -and $five.UsedPercent -ge 95) -or ($week -and $week.UsedPercent -ge 95)) { return 'limited' }
     if ($null -ne $Snapshot.ContextPercent -and $Snapshot.ContextPercent -ge 70) { return 'long-chat' }
-    if (-not $five) { return 'unknown' }
-    if ($five.UsedPercent -ge 80) { return 'worried' }
-    if ($five.UsedPercent -ge 50) { return 'working' }
+    # 5 小時沒提供（常見於新的 5 小時區間還沒開始用）時，改看 7 天
+    $basis = if ($five) { $five } else { $week }
+    if (-not $basis) { return 'unknown' }
+    if ($basis.UsedPercent -ge 80) { return 'worried' }
+    if ($basis.UsedPercent -ge 50) { return 'working' }
     return 'happy'
 }
 

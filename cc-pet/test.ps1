@@ -193,8 +193,9 @@ try {
         @{ n = '快照 30 分鐘';        s = (New-TestSnap 10 10 5 -AgeMin 30);   e = 'happy' }
         @{ n = '快照 30.1 分鐘';      s = (New-TestSnap 10 10 5 -AgeMin 30.1); e = 'unknown' }
         @{ n = '沒有 rate_limits';    s = (New-TestSnap $null $null 5);        e = 'unknown' }
-        @{ n = '只有 7 天';           s = (New-TestSnap $null 10 5);           e = 'unknown' }
-        @{ n = '5h 已過重置時間';     s = (New-TestSnap 99 10 5 -FiveExpired); e = 'unknown' }
+        @{ n = '只有 7 天 10';         s = (New-TestSnap $null 10 5);           e = 'happy' }
+        @{ n = '只有 7 天 60';         s = (New-TestSnap $null 60 5);           e = 'working' }
+        @{ n = '5h 已過重置時間';     s = (New-TestSnap 99 10 5 -FiveExpired); e = 'happy' }
     )
     foreach ($c in $cases) {
         $got = Get-PetState -Snapshot $c.s -Now $now
