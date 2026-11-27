@@ -3,6 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
+$script:PetScriptPath = $PSCommandPath
 
 # WPF 需要 STA；不是的話用 -STA 重開自己
 if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne [System.Threading.ApartmentState]::STA) {
@@ -167,7 +168,7 @@ function Update-Pet {
     }
     $changed = $new -ne $script:State
     $script:State = $new
-    if (-not $script:Poking) { Set-Sprite $new }
+    if (-not $script:Poking -and (Get-Date) -ge $script:StickerUntil) { Set-Sprite $new }
     if (($changed -or $Announce) -and -not $script:Poking) {
         $line = Get-StateLine $new
         if ($new -eq 'unknown' -and $script:Snapshot -and (($now - $script:Snapshot.ObservedAt).TotalMinutes -le 30)) {
@@ -175,6 +176,27 @@ function Update-Pet {
         }
         Show-Bubble $line 6
     }
+}
+
+# 說話時偶爾換貼圖（大約每 3 句換一次，4 秒後換回來）
+$script:StickerUntil = [DateTime]::MinValue
+$stickerTimer = New-Object System.Windows.Threading.DispatcherTimer
+$stickerTimer.Interval = [TimeSpan]::FromSeconds(4)
+$stickerTimer.add_Tick({
+    try {
+        $stickerTimer.Stop()
+        if (-not $script:Poking) { Set-Sprite $script:State }
+    } catch { Write-PetLog ('貼圖計時器錯誤：' + $_.Exception.Message) }
+})
+
+function Invoke-RandomSticker {
+    $all = @($script:States + @($script:PokePool)) | Select-Object -Unique
+    $cands = @($all | Where-Object { $_ -ne $script:State -and $script:Images[$_] })
+    if ($cands.Count -eq 0) { return }
+    Set-Sprite (Get-RandomItem $cands $script:LastPoke)
+    $script:StickerUntil = (Get-Date).AddSeconds(4)
+    $stickerTimer.Stop()
+    $stickerTimer.Start()
 }
 
 # ---------- 自動說話：每 5 秒換一句傲嬌語錄 ----------
@@ -206,6 +228,7 @@ $chatTimer.add_Tick({
         if ($line) {
             $script:LastChat = $line
             Show-Bubble $line 6
+            if ($script:Rng.NextDouble() -lt 0.35) { Invoke-RandomSticker }
         }
     } catch { Write-PetLog ('自動說話錯誤：' + $_.Exception.Message) }
 })
@@ -425,6 +448,21 @@ $miChat.IsCheckable = $true
 $miChat.IsChecked = $script:Chatter
 $miChat.add_Click({ try { $script:Chatter = $miChat.IsChecked; Save-Position } catch { Write-PetLog ('自動說話切換錯誤：' + $_.Exception.Message) } })
 
+$miAuto = New-Object System.Windows.Controls.MenuItem
+$miAuto.Header = '開機自動出現'
+$miAuto.IsCheckable = $true
+try { $miAuto.IsChecked = Test-Autostart } catch { $miAuto.IsChecked = $false }
+$miAuto.add_Click({
+    try {
+        Set-Autostart -Enable $miAuto.IsChecked -PetScript $script:PetScriptPath
+        Show-Bubble $(if ($miAuto.IsChecked) { '好啦…以後開機我就自動來上班。' } else { '哼，不要我自動出現就算了。' }) 5
+    } catch {
+        Write-PetLog ('開機自動出現設定失敗：' + $_.Exception.Message)
+        $miAuto.IsChecked = $false
+        Show-Bubble '設定失敗了…看一下 log.txt 吧。' 5
+    }
+})
+
 $miSize = New-Object System.Windows.Controls.MenuItem
 $miSize.Header = '縮放'
 $script:SizeItems = @{}
@@ -462,6 +500,7 @@ $miExit.add_Click({ try { $win.Close() } catch { } })
 [void]$menu.Items.Add($miReload)
 [void]$menu.Items.Add($miTop)
 [void]$menu.Items.Add($miChat)
+[void]$menu.Items.Add($miAuto)
 [void]$menu.Items.Add($miSize)
 [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator))
 [void]$menu.Items.Add($miExit)

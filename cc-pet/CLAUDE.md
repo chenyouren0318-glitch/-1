@@ -19,6 +19,8 @@
 - 原本的狀態列命令：有 Git Bash 用 `bash -c` 執行，沒有就用 `cmd /c`；5 秒逾時或失敗就改輸出 cc 自己那行。
 - `.ps1` 檔都存成 UTF-8 含 BOM（PowerShell 5.1 才不會把中文讀成亂碼），`.cmd` 用 CRLF 換行。修改時請保持。
 - 自動說話：每 5 秒從 `talk.txt` 隨機挑一句（目前狀態的句子＋[general]），泡泡字 20 號；右鍵「自動說話」可關。戳她後 10 秒內不插嘴。
+- 說話時約 35% 機率換一張隨機貼圖 4 秒；talk.txt 另有 [morning]/[noon]/[evening]/[late] 時段台詞。
+- 開機自動出現：右鍵選單打勾 → 在 Windows「啟動」資料夾建立「cc 桌寵.lnk」；uninstall 會一起刪。
 - 測試會把 `CC_PET_HOME` 環境變數指到暫存資料夾，不會動到真正的 `%USERPROFILE%\.cc-pet`。
 
 ## 0. 先讀這段：使用者是誰、你要怎麼跟他講話

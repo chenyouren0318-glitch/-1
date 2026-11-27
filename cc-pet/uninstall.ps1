@@ -16,6 +16,11 @@ try {
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } catch { }
 
+    # 1-2. 拿掉開機自動出現的捷徑
+    try {
+        if (Test-Autostart) { Set-Autostart -Enable $false; Write-Host '已取消開機自動出現。' }
+    } catch { Write-Host ('取消開機自動出現失敗：' + $_.Exception.Message) -ForegroundColor Yellow }
+
     # 2. 還原 statusLine
     $settingsPath = Get-ClaudeSettingsPath
     $pet = Read-PetSettings

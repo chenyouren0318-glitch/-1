@@ -204,6 +204,17 @@ try {
 
     Write-Host ''
     Write-Host '== 4. 數字驗證 ==' -ForegroundColor Cyan
+    Check '時段：早上 8 點' ((Get-TimeSection 8) -eq 'morning')
+    Check '時段：中午 12 點' ((Get-TimeSection 12) -eq 'noon')
+    Check '時段：下午 3 點沒有特別時段' ((Get-TimeSection 15) -eq '')
+    Check '時段：晚上 8 點' ((Get-TimeSection 20) -eq 'evening')
+    Check '時段：半夜 2 點' ((Get-TimeSection 2) -eq 'late')
+    $fakeStartup = Join-Path $testHome 'startup'
+    [void](New-Item -ItemType Directory -Path $fakeStartup -Force)
+    Set-Autostart -Enable $true -PetScript (Join-Path $PSScriptRoot 'pet.ps1') -StartupDir $fakeStartup
+    Check '開機自動出現：可以建立捷徑' (Test-Autostart $fakeStartup)
+    Set-Autostart -Enable $false -PetScript (Join-Path $PSScriptRoot 'pet.ps1') -StartupDir $fakeStartup
+    Check '開機自動出現：可以取消' (-not (Test-Autostart $fakeStartup))
     $talk = Read-TalkLines (Join-Path $PSScriptRoot 'talk.txt')
     Check 'talk.txt：讀得到通用語錄' ($talk.ContainsKey('general') -and $talk['general'].Count -ge 5)
     $okStates = $true

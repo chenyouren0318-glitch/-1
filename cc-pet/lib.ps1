@@ -446,12 +446,54 @@ function Get-ChatLine {
     param([hashtable]$Talk, [string]$State, [string]$Last, [System.Random]$Rng = (New-Object System.Random))
     $pool = @()
     if ($Talk -and $Talk.ContainsKey($State)) { $pool += @($Talk[$State]) }
+    $sec = Get-TimeSection
+    if ($sec -and $Talk -and $Talk.ContainsKey($sec)) { $pool += @($Talk[$sec]) }
     if ($Talk -and $Talk.ContainsKey('general')) { $pool += @($Talk['general']) }
     if ($pool.Count -eq 0) { $pool = @(Get-StateLine $State) }
     $pool = @($pool | Where-Object { $_ })
     if ($pool.Count -gt 1) { $pool = @($pool | Where-Object { $_ -ne $Last }) }
     if ($pool.Count -eq 0) { return $Last }
     return [string]$pool[$Rng.Next($pool.Count)]
+}
+
+# 依時間多說幾句：早上／中午／晚上／深夜
+function Get-TimeSection {
+    param([int]$Hour = (Get-Date).Hour)
+    if ($Hour -ge 5 -and $Hour -lt 11) { return 'morning' }
+    if ($Hour -ge 11 -and $Hour -lt 14) { return 'noon' }
+    if ($Hour -ge 18 -and $Hour -lt 23) { return 'evening' }
+    if ($Hour -ge 23 -or $Hour -lt 5) { return 'late' }
+    return ''
+}
+
+# ---------- 開機自動出現（Windows「啟動」資料夾裡的捷徑） ----------
+function Get-AutostartPath {
+    param([string]$StartupDir = [Environment]::GetFolderPath('Startup'))
+    return (Join-Path $StartupDir 'cc 桌寵.lnk')
+}
+
+function Test-Autostart {
+    param([string]$StartupDir = [Environment]::GetFolderPath('Startup'))
+    return (Test-Path -LiteralPath (Get-AutostartPath $StartupDir))
+}
+
+function Set-Autostart {
+    param([bool]$Enable, [string]$PetScript, [string]$StartupDir = [Environment]::GetFolderPath('Startup'))
+    $lnk = Get-AutostartPath $StartupDir
+    if (-not $Enable) {
+        if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+        return
+    }
+    $ps = Join-Path $PSHOME 'powershell.exe'
+    $shell = New-Object -ComObject WScript.Shell
+    $sc = $shell.CreateShortcut($lnk)
+    $sc.TargetPath = $ps
+    $sc.Arguments = '-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $PetScript + '"'
+    $sc.WorkingDirectory = Split-Path -Parent $PetScript
+    $sc.WindowStyle = 7   # 最小化，開機時不會跳出黑視窗
+    $sc.Description = 'cc 桌寵'
+    $sc.Save()
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
 }
 
 # 狀態列自己的那一行，例如：🍊 5h 23.5% · 7d 41.2% · ctx 8%
