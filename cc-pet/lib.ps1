@@ -243,7 +243,7 @@ function Get-ActiveWindow {
 function Get-PetState {
     param($Snapshot, [DateTimeOffset]$Now = [DateTimeOffset]::Now)
     if ($null -eq $Snapshot) { return 'unknown' }
-    if (($Now - $Snapshot.ObservedAt).TotalMinutes -gt 30) { return 'unknown' }
+    # 資料再舊也照樣用最後一次的數字（使用者希望點下去一定看得到額度）；過了重置時間的窗口會自動不算
     $five = Get-ActiveWindow $Snapshot $script:FiveLabel $Now
     $week = Get-ActiveWindow $Snapshot $script:WeekLabel $Now
     if (($five -and $five.UsedPercent -ge 95) -or ($week -and $week.UsedPercent -ge 95)) { return 'limited' }
@@ -340,7 +340,7 @@ function Get-CardFooter {
     param($Snapshot, [DateTimeOffset]$Now = [DateTimeOffset]::Now)
     $min = [int][math]::Floor(($Now - $Snapshot.ObservedAt).TotalMinutes)
     $t = if ($min -lt 1) { '剛剛更新' } elseif ($min -lt 60) { [string]$min + ' 分鐘前更新' } else { [string][math]::Floor($min / 60) + ' 小時前更新' }
-    if ($min -gt 30) { $t += ' · 可能過時' }
+    if ($min -gt 30) { $t += '（上次跟 Claude Code 對話時的數字）' }
     return $t
 }
 

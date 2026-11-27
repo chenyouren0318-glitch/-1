@@ -171,7 +171,7 @@ function Update-Pet {
     if (-not $script:Poking -and (Get-Date) -ge $script:StickerUntil) { Set-Sprite $new }
     if (($changed -or $Announce) -and -not $script:Poking) {
         $line = Get-StateLine $new
-        if ($new -eq 'unknown' -and $script:Snapshot -and (($now - $script:Snapshot.ObservedAt).TotalMinutes -le 30)) {
+        if ($new -eq 'unknown' -and $script:Snapshot) {
             $line = $line + "`n（等待下一次採樣）"
         }
         Show-Bubble $line 6

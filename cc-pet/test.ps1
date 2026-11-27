@@ -191,7 +191,8 @@ try {
         @{ n = 'ctx 70 + 5h 95';      s = (New-TestSnap 95 10 70);             e = 'limited' }
         @{ n = 'ctx null';            s = (New-TestSnap 10 10 $null);          e = 'happy' }
         @{ n = '快照 30 分鐘';        s = (New-TestSnap 10 10 5 -AgeMin 30);   e = 'happy' }
-        @{ n = '快照 30.1 分鐘';      s = (New-TestSnap 10 10 5 -AgeMin 30.1); e = 'unknown' }
+        @{ n = '快照 30.1 分鐘也照用'; s = (New-TestSnap 10 10 5 -AgeMin 30.1); e = 'happy' }
+        @{ n = '快照 5 小時前也照用'; s = (New-TestSnap 60 10 5 -AgeMin 300);  e = 'working' }
         @{ n = '沒有 rate_limits';    s = (New-TestSnap $null $null 5);        e = 'unknown' }
         @{ n = '只有 7 天 10';         s = (New-TestSnap $null 10 5);           e = 'happy' }
         @{ n = '只有 7 天 60';         s = (New-TestSnap $null 60 5);           e = 'working' }
