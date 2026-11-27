@@ -46,7 +46,8 @@ function Write-AtomicText {
     [System.IO.File]::WriteAllText($tmp, $Text, $script:Utf8NoBom)
     for ($i = 0; $i -lt 5; $i++) {
         try {
-            if ([System.IO.File]::Exists($Path)) { [System.IO.File]::Replace($tmp, $Path, $null) }
+            # 注意：要用 [NullString]::Value，直接寫 $null 會被 PowerShell 換成空字串而出錯
+            if ([System.IO.File]::Exists($Path)) { [System.IO.File]::Replace($tmp, $Path, [NullString]::Value) }
             else { [System.IO.File]::Move($tmp, $Path) }
             return
         } catch {

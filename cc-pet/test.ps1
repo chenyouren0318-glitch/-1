@@ -203,6 +203,14 @@ try {
 
     Write-Host ''
     Write-Host '== 4. 數字驗證 ==' -ForegroundColor Cyan
+    $af = Join-Path $testHome 'atomic-test.json'
+    Write-AtomicText -Path $af -Text 'first'
+    Write-AtomicText -Path $af -Text 'second'
+    Check '寫檔：可以覆蓋已經存在的檔案' ((Read-Utf8Text $af) -eq 'second')
+    Update-PetSettings @{ a = 1 }
+    Update-PetSettings @{ b = 2 }
+    $ps = Read-PetSettings
+    Check '設定檔：連續更新兩次都保留' ($ps['a'] -eq 1 -and $ps['b'] -eq 2)
     Check '字串 "abc" 不收' ($null -eq (ConvertTo-Percent 'abc'))
     Check '-1 不收' ($null -eq (ConvertTo-Percent -1))
     Check '100.1 不收' ($null -eq (ConvertTo-Percent 100.1))
